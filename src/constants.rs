@@ -66,17 +66,26 @@ pub const GLOBAL_VOLUME_ACCUMULATOR: Pubkey =
 /// Wrapped-SOL native mint.
 pub const WRAPPED_SOL_MINT: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
 
-/// pump-amm GlobalConfig.protocol_fee_recipients (size 8). The pool's swap
-/// program accepts any of these; the SDK selects one per call.
+/// pump-amm `GlobalConfig.protocol_fee_recipients` as read from mainnet at
+/// slot 474750410 (2026-11-28). The swap program accepts any of the eight on
+/// a pool that is not in Mayhem mode.
+///
+/// **A fallback, not the source of truth.** The program admin can replace the
+/// list at any time: between 2026-11-24 and 2026-11-26 all eight keys were
+/// replaced, and every swap built from the previous values failed with
+/// `Custom(6013)`, `InvalidProtocolFeeRecipient`. The swap builders use this
+/// constant only until live lists are installed; see
+/// [`fee_recipients`](mod@crate::fee_recipients) and
+/// [`PumpSwapClient::refresh_fee_recipients`](crate::PumpSwapClient::refresh_fee_recipients).
 pub const PROTOCOL_FEE_RECIPIENTS: [Pubkey; 8] = [
-    pubkey!("62qc2CNXwrYqQScmEdiZFFAnJR262PxWEuNQtxfafNgV"),
-    pubkey!("7VtfL8fvgNfhz17qKRMjzQEXgbdpnHHHQRh54R9jP2RJ"),
-    pubkey!("7hTckgnGnLQR6sdH7YkqFTAA7VwTfYFaZ6EhEsU3saCX"),
-    pubkey!("9rPYyANsfQZw3DnDmKE3YCQF5E8oD89UXoHn9JFEhJUz"),
-    pubkey!("AVmoTthdrX6tKt4nDjco2D775W2YK3sDhxPcMmzUAmTY"),
-    pubkey!("FWsW1xNtWscwNmKv6wVsU1iTzRN6wmmk3MjxRP5tT7hz"),
-    pubkey!("G5UZAVbAf46s7cKWoyKu8kYTip9DGTpbLZ2qa9Aq69dP"),
-    pubkey!("JCRGumoE9Qi5BBgULTgdgTLjSgkCMSbF62ZZfGs84JeU"),
+    pubkey!("2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp"),
+    pubkey!("3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC"),
+    pubkey!("A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ"),
+    pubkey!("BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw"),
+    pubkey!("DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv"),
+    pubkey!("EAN7utdjyxhKVaqA69DRyxW5ffBhnidRZfifmfhwUgPm"),
+    pubkey!("Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4"),
+    pubkey!("Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh"),
 ];
 
 /// pump-amm GlobalConfig reserved fee recipients used for Mayhem-mode pools.
@@ -84,6 +93,9 @@ pub const PROTOCOL_FEE_RECIPIENTS: [Pubkey; 8] = [
 /// The live config stores one `reserved_fee_recipient` plus seven
 /// `reserved_fee_recipients`; the program accepts any of these when the pool
 /// is in Mayhem mode.
+///
+/// Unchanged on mainnet as of slot 474750410 (2026-11-28), but a fallback
+/// that can go stale in the same way as [`PROTOCOL_FEE_RECIPIENTS`].
 pub const RESERVED_FEE_RECIPIENTS: [Pubkey; 8] = [
     pubkey!("GesfTA3X2arioaHp8bbKdjG9vJtskViWACZoYvxp4twS"),
     pubkey!("4budycTjhs9fD6xw62VBducVTNgMgJJ5BgtKq7mAZwn6"),
@@ -98,6 +110,9 @@ pub const RESERVED_FEE_RECIPIENTS: [Pubkey; 8] = [
 /// pump-amm GlobalConfig.buyback_fee_recipients (size 8). PDAs owned by the
 /// fee_program. The SDK appends one of these (and its quote ATA) as
 /// `remaining_accounts` on every Buy/Sell.
+///
+/// Unchanged on mainnet as of slot 474750410 (2026-11-28), but a fallback
+/// that can go stale in the same way as [`PROTOCOL_FEE_RECIPIENTS`].
 pub const BUYBACK_FEE_RECIPIENTS: [Pubkey; 8] = [
     pubkey!("5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD"),
     pubkey!("9M4giFFMxmFGXtc3feFzRai56WbBqehoSeRE5GK7gf7"),

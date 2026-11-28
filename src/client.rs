@@ -2,6 +2,7 @@ use crate::constants::{
     GLOBAL_CONFIG, GLOBAL_VOLUME_ACCUMULATOR, POOL_ACCOUNT_NEW_SIZE, PUMP_SWAP_PROGRAM_ID,
     WRAPPED_SOL_MINT,
 };
+use crate::fee_recipients::{FEE_RECIPIENTS_MAX_AGE, fee_recipients_age, update_fee_recipients};
 use crate::instruction::{
     create_pool_instruction_with_options, distribute_creator_fees_instruction,
     distribute_creator_fees_v2_instruction, make_buy_exact_quote_in_instruction,
@@ -27,7 +28,7 @@ use crate::util::{
     find_user_vol_accumulator, gen_pubkey_with_seed, load_pool, sharing_config_pda,
 };
 use anyhow::{Result, anyhow};
-use log::{debug, info};
+use log::{debug, info, warn};
 use solana_client::nonblocking::rpc_client::RpcClient;
 use solana_compute_budget_interface::ComputeBudgetInstruction;
 use solana_sdk::instruction::Instruction;
@@ -79,6 +80,69 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
     pub async fn fetch_global_config(&self) -> Result<GlobalConfig> {
         let data = self.rpc.get_account_data(&GLOBAL_CONFIG).await?;
         GlobalConfig::from_account_data(&data)
+    }
+
+    /// Read [`GlobalConfig`] and install its fee recipient lists for every
+    /// swap built in this process from now on. Returns whether any list
+    /// changed.
+    ///
+    /// Swaps name a protocol fee recipient and a buyback fee recipient, and
+    /// the program rejects one that is not in `GlobalConfig`. The program
+    /// admin can replace the lists at any time, so the lists compiled into the
+    /// crate are only a fallback. Call this:
+    ///
+    /// - once at startup, before building a swap;
+    /// - every few minutes in a long-running process;
+    /// - at once after a swap fails with `Custom(6013)`,
+    ///   `InvalidProtocolFeeRecipient`, or `Custom(6053)`,
+    ///   `BuybackFeeRecipientNotAuthorized`, then rebuild the swap.
+    ///
+    /// The lists are process-wide, so [`Self::build_buy_ixs`],
+    /// [`Self::build_sell_ixs`] and the free instruction builders all pick
+    /// them up. [`Self::buy`], [`Self::sell`], [`Self::buy_exact_quote_in`]
+    /// and the `simulate_*` methods call this themselves when the installed
+    /// lists are older than [`FEE_RECIPIENTS_MAX_AGE`].
+    ///
+    /// On an error nothing is installed and the current lists stay in use.
+    /// See [`update_fee_recipients`] for how unset slots are handled.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use std::sync::Arc;
+    /// # use std::time::Duration;
+    /// # use solana_client::nonblocking::rpc_client::RpcClient;
+    /// # use pump_swap_sdk::PumpSwapClient;
+    /// # async fn run(rpc: Arc<RpcClient>) -> anyhow::Result<()> {
+    /// let client = PumpSwapClient::new(rpc);
+    /// client.refresh_fee_recipients().await?;
+    ///
+    /// let refresher = client.clone();
+    /// tokio::spawn(async move {
+    ///     loop {
+    ///         tokio::time::sleep(Duration::from_secs(600)).await;
+    ///         if let Err(err) = refresher.refresh_fee_recipients().await {
+    ///             eprintln!("fee recipients not refreshed: {err}");
+    ///         }
+    ///     }
+    /// });
+    /// # Ok(()) }
+    /// ```
+    pub async fn refresh_fee_recipients(&self) -> Result<bool> {
+        let config = self.fetch_global_config().await?;
+        update_fee_recipients(&config)
+    }
+
+    /// Refresh the fee recipient lists if none are installed or the installed
+    /// ones are older than [`FEE_RECIPIENTS_MAX_AGE`]. A failed read is logged
+    /// and the swap is built from the lists already in use.
+    async fn ensure_fee_recipients(&self) {
+        if fee_recipients_age().is_some_and(|age| age < FEE_RECIPIENTS_MAX_AGE) {
+            return;
+        }
+        if let Err(err) = self.refresh_fee_recipients().await {
+            warn!("fee recipients not refreshed, building from the current lists: {err}");
+        }
     }
 
     /// Fetch and decode the fee program's [`FeeConfig`] account from
@@ -428,6 +492,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
         amount_in: u64,
         keypair: &Keypair,
     ) -> Result<()> {
+        self.ensure_fee_recipients().await;
         let (pool_info, (base_reserve, quote_reserve)) =
             self.fetch_pool_snapshot(pool_info).await?;
         let pool_info = &pool_info;
@@ -461,6 +526,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
         amount_in: u64,
         keypair: &Keypair,
     ) -> Result<()> {
+        self.ensure_fee_recipients().await;
         let (pool_info, (base_reserve, quote_reserve)) =
             self.fetch_pool_snapshot(pool_info).await?;
         let pool_info = &pool_info;
@@ -670,6 +736,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
     /// own transaction from [`Self::build_buy_ixs`] plus your own
     /// `ComputeBudgetInstruction`s.
     pub async fn buy(&self, amount_in: u64, pool_info: &PoolInfo, payer: &Keypair) -> Result<()> {
+        self.ensure_fee_recipients().await;
         let (pool_info, (base_reserve, quote_reserve)) =
             self.fetch_pool_snapshot(pool_info).await?;
         let pool_info = &pool_info;
@@ -715,6 +782,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
         pool_info: &PoolInfo,
         payer: &Keypair,
     ) -> Result<()> {
+        self.ensure_fee_recipients().await;
         debug!(
             "buy_exact_quote_in: spend={} min_out={}",
             spendable_quote_in, min_base_amount_out
@@ -749,6 +817,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
         pool_info: &PoolInfo,
         keypair: &Keypair,
     ) -> Result<()> {
+        self.ensure_fee_recipients().await;
         let mut tx = Transaction::new_with_payer(
             &self.build_buy_exact_quote_in_ixs(
                 spendable_quote_in,
@@ -1014,6 +1083,7 @@ impl<T: Deref<Target = RpcClient>> PumpSwapClient<T> {
     /// own transaction from [`Self::build_sell_ixs`] plus your own
     /// `ComputeBudgetInstruction`s.
     pub async fn sell(&self, amount_in: u64, pool_info: &PoolInfo, payer: &Keypair) -> Result<()> {
+        self.ensure_fee_recipients().await;
         let (pool_info, (base_reserve, quote_reserve)) =
             self.fetch_pool_snapshot(pool_info).await?;
         let pool_info = &pool_info;
