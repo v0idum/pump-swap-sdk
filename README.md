@@ -49,7 +49,7 @@ Install from crates.io:
 
 ```toml
 [dependencies]
-pump-swap-sdk = "0.8.0"
+pump-swap-sdk = "0.8.1"
 ```
 
 Requires Rust 1.97.1+.
@@ -66,7 +66,7 @@ client types and an async runtime:
 
 ```toml
 [dependencies]
-pump-swap-sdk = "0.8.0"
+pump-swap-sdk = "0.8.1"
 anyhow = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 solana-client = "4"
