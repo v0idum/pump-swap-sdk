@@ -46,6 +46,9 @@ async fn main() -> Result<()> {
 
     // Use the client's load_pool (honors `with_token_program(...)` if set).
     let client = PumpSwapClient::new(Arc::clone(&rpc));
+    // Swaps name fee recipients from pump-amm's GlobalConfig, which the
+    // program admin can replace. Load the live lists before building.
+    client.refresh_fee_recipients().await?;
     let pool_info = client.load_pool(&pool_pubkey).await?;
     println!(
         "pool ok: base_mint={} quote_mint={} mayhem={} cashback={} base_prog={} quote_prog={}",

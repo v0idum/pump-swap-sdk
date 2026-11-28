@@ -571,6 +571,10 @@ mod live {
 
     async fn simulate_token_buy_once(pool: &str, slippage: f64) -> (u64, Option<String>) {
         let client = client();
+        client
+            .refresh_fee_recipients()
+            .await
+            .expect("refresh fee recipients");
         let payer = Pubkey::from_str(SIM_PAYER).expect("valid pubkey");
         let pool_info = client
             .load_pool(&Pubkey::from_str(pool).expect("valid pubkey"))

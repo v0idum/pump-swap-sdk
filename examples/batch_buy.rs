@@ -54,6 +54,9 @@ async fn main() -> Result<()> {
         CommitmentConfig::processed(),
     ));
     let client = PumpSwapClient::new(Arc::clone(&rpc));
+    // Swaps name fee recipients from pump-amm's GlobalConfig, which the
+    // program admin can replace. Load the live lists before building.
+    client.refresh_fee_recipients().await?;
     let pool_info = client.load_pool(&pool).await?;
     println!(
         "pool ok: base={} quote={} wallets={}",

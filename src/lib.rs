@@ -10,6 +10,16 @@
 //! fee program), Sell uses 21. All non-input accounts are derived internally
 //! from `PoolInfo` + `user`.
 //!
+//! # Fee recipients
+//!
+//! Every swap names fee recipients from pump-amm's `GlobalConfig`, and the
+//! program admin can replace them at any time. A swap naming a replaced
+//! protocol fee recipient fails with `Custom(6013)`, a replaced buyback fee
+//! recipient with `Custom(6053)`. Load the live lists with
+//! [`PumpSwapClient::refresh_fee_recipients`] at startup, refresh them every
+//! few minutes, and refresh at once after either error. The lists compiled
+//! into the crate are only a fallback. See [`fee_recipients`](mod@fee_recipients).
+//!
 //! # Quickstart
 //!
 //! `CommitmentConfig` lives in its own `solana-commitment-config` crate; the
@@ -37,6 +47,7 @@
 
 pub mod client;
 pub mod constants;
+pub mod fee_recipients;
 pub mod instruction;
 pub mod math;
 pub mod state;
@@ -50,6 +61,10 @@ pub use constants::{
     POOL_ACCOUNT_NEW_SIZE, PROTOCOL_FEE_RECIPIENTS, PUMP_SWAP_PROGRAM_ID, PUMPFUN_EVENT_AUTHORITY,
     PUMPFUN_GLOBAL, PUMPFUN_PROGRAM, RESERVED_FEE_RECIPIENTS, TOKEN_METADATA_PROGRAM,
     WRAPPED_SOL_MINT,
+};
+pub use fee_recipients::{
+    FEE_RECIPIENTS_MAX_AGE, FeeRecipients, clear_fee_recipients, fee_recipients,
+    fee_recipients_age, set_fee_recipients, update_fee_recipients,
 };
 pub use instruction::{
     BuyExactQuoteInInstruction, BuyInstruction, ClaimCashbackInstruction, CreatePoolInstruction,

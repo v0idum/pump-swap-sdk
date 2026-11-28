@@ -43,6 +43,9 @@ async fn main() -> Result<()> {
     let user_pubkey = Pubkey::from_str(&user)?;
 
     let client = PumpSwapClient::new(Arc::clone(&rpc));
+    // Swaps name fee recipients from pump-amm's GlobalConfig, which the
+    // program admin can replace. Load the live lists before building.
+    client.refresh_fee_recipients().await?;
     let pool_info = client.load_pool(&pool_pubkey).await?;
     let (pool_info, (base_vault, quote_vault)) = client.fetch_pool_snapshot(&pool_info).await?;
     let (base_reserve, quote_reserve) = pool_info.effective_reserves(base_vault, quote_vault);

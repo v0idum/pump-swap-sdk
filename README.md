@@ -30,6 +30,8 @@ the protocol supports.
 - Current pool flags and account maintenance helpers, including Mayhem-mode
   fee recipient selection, `extend_account`, user volume accumulators, token
   incentives, and direct coin-creator fee collection.
+- Fee recipients loaded from the live `GlobalConfig`, so swaps keep working
+  when the program admin replaces them.
 - Reserve-aware buy/sell quote helpers.
 - Live fee-state decoding: pump-amm `GlobalConfig` and the fee program's
   `FeeConfig` (flat fees plus the standard and stable market-cap fee
@@ -132,6 +134,60 @@ The high-level client gives you two levels of control:
 - `build_buy_ixs` and `build_sell_ixs` return instructions so you can set your
   own slippage, compute budget, priority fee, signing, retry, and confirmation
   policy.
+
+### Load the fee recipients first
+
+Every swap names a protocol fee recipient and a buyback fee recipient, and the
+program rejects one that is not in its `GlobalConfig` account. The program
+admin can replace those lists at any time. Between 2026-11-24 and 2026-11-26
+all eight protocol fee recipients were replaced, and every swap built from the
+old list failed with `InstructionError(_, Custom(6013))`,
+`InvalidProtocolFeeRecipient`.
+
+The lists compiled into the crate are a fallback that can go stale. Load the
+live ones:
+
+```rust
+// 1. At startup, before building a swap.
+client.refresh_fee_recipients().await?;
+
+// 2. Every few minutes in a long-running process.
+let refresher = client.clone();
+tokio::spawn(async move {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        if let Err(err) = refresher.refresh_fee_recipients().await {
+            log::warn!("fee recipients not refreshed: {err}");
+        }
+    }
+});
+
+// 3. At once after a swap fails with Custom(6013) or Custom(6053), then
+//    rebuild the swap.
+client.refresh_fee_recipients().await?;
+```
+
+`refresh_fee_recipients` reads `GlobalConfig` in one RPC call and installs its
+three lists (protocol, reserved for Mayhem pools, buyback) for the whole
+process. Every builder then draws from them: `build_buy_ixs`,
+`build_sell_ixs`, the token-centric builders and the free
+`make_*_instruction` functions. It returns whether any list changed. On an
+error the lists already in use stay in place.
+
+`buy`, `sell`, `buy_exact_quote_in` and the `simulate_*` methods call it
+themselves when no lists are installed or the installed ones are older than
+`FEE_RECIPIENTS_MAX_AGE` (10 minutes). The `build_*_ixs` methods make no RPC
+call, so they rely on you having loaded the lists.
+
+If you already receive `GlobalConfig`, for example from an account
+subscription, pass the decoded account to `update_fee_recipients` instead. It
+installs the lists without an RPC call. Unset (all-zero) slots are skipped, and
+a list with no key left keeps its current value, so a pick always has a key to
+return.
+
+A replaced buyback fee recipient fails with a different error,
+`Custom(6053)`, `BuybackFeeRecipientNotAuthorized`. The same refresh covers
+it, so treat 6013 and 6053 alike.
 
 ### Build buy instructions
 
@@ -353,7 +409,8 @@ and the user's token accounts or use `build_buy_ixs` / `build_sell_ixs`.
 ### Mayhem mode and old pools
 
 `load_pool` records the pool's `is_mayhem_mode` flag and raw account data
-length. Swap builders use reserved fee recipients for Mayhem pools, and
+length. Swap builders use reserved fee recipients for Mayhem pools, taken from
+the same loaded `GlobalConfig` lists as the protocol fee recipients, and
 `build_buy_ixs`, `build_buy_exact_quote_in_ixs`, `build_sell_ixs`, and
 `deposit_into_wsol_pool` prepend `extend_account` when a loaded pool account is
 smaller than the current pump-amm allocation.
@@ -407,6 +464,11 @@ cargo doc --open
   `FeeConfig::fee_tier_for_market_cap` (and its `stable_` counterpart) picks
   the applicable tier, and `Fees::total_bps()` sums the lp/protocol/creator
   split.
+- `PumpSwapClient::refresh_fee_recipients`, `update_fee_recipients`,
+  `set_fee_recipients`, `fee_recipients`, `fee_recipients_age`,
+  `clear_fee_recipients`, `FeeRecipients`: the fee recipient lists swaps draw
+  from. `PROTOCOL_FEE_RECIPIENTS`, `RESERVED_FEE_RECIPIENTS` and
+  `BUYBACK_FEE_RECIPIENTS` are the compiled-in fallback.
 - `UserVolumeAccumulator`, `GlobalVolumeAccumulator`: decoded volume-accumulator
   state. `PumpSwapClient::fetch_user_volume_accumulator` returns `None` for a
   user who has never traded (no PDA) rather than an error;
@@ -482,7 +544,13 @@ RPC_URL=https://my-private-rpc cargo test -- --ignored
 `tests/fee_state.rs` keeps byte-for-byte mainnet fixtures of `GlobalConfig` and
 `FeeConfig` under `tests/fixtures/`, so the layout assertions run offline. Its
 `#[ignore]`d live tests re-run them against chain state and double as a drift
-alarm for the hardcoded fee-recipient tables in `constants.rs`.
+alarm for the fallback fee-recipient tables in `constants.rs`. When that alarm
+fires, replace `tests/fixtures/global_config.bin` with the live account and
+update the three constants from it.
+
+`tests/fee_recipients.rs` checks that every swap builder draws from the loaded
+lists. Its live tests simulate a buy that fails with `Custom(6013)` on the
+replaced recipients and passes after a refresh.
 
 `tests/volume_accumulator.rs` does the same for the `UserVolumeAccumulator` and
 `GlobalVolumeAccumulator` accounts.

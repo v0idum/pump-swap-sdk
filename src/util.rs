@@ -1,7 +1,7 @@
 use crate::constants::{
-    BUYBACK_FEE_RECIPIENTS, FEE_PROGRAM, PROTOCOL_FEE_RECIPIENTS, PUMP_SWAP_PROGRAM_ID,
-    PUMPFUN_PROGRAM, RESERVED_FEE_RECIPIENTS, TOKEN_METADATA_PROGRAM,
+    FEE_PROGRAM, PUMP_SWAP_PROGRAM_ID, PUMPFUN_PROGRAM, TOKEN_METADATA_PROGRAM,
 };
+use crate::fee_recipients::{self, FeeRecipients};
 use crate::state::{Pool, PoolInfo};
 use anyhow::{Result, anyhow};
 use base64::Engine as _;
@@ -10,7 +10,6 @@ use bytemuck::from_bytes;
 use jito_sdk_rust::JitoJsonRpcSDK;
 use log::info;
 use rand::Rng;
-use rand::seq::IndexedRandom;
 use serde_json::json;
 use solana_client::nonblocking::rpc_client::RpcClient;
 use solana_sdk::bs58;
@@ -440,36 +439,38 @@ pub fn user_volume_accumulator_quote_ata(
     )
 }
 
-/// Pick a random `protocol_fee_recipient` from the GlobalConfig list. The
-/// program accepts any of the 8.
+/// Pick a random `protocol_fee_recipient` for a pool that is not in Mayhem
+/// mode. The program accepts any key in `GlobalConfig.protocol_fee_recipients`.
+///
+/// Draws from the lists installed with
+/// [`PumpSwapClient::refresh_fee_recipients`](crate::PumpSwapClient::refresh_fee_recipients),
+/// [`update_fee_recipients`](crate::update_fee_recipients) or
+/// [`set_fee_recipients`](crate::set_fee_recipients). Until one of them has
+/// run it draws from the compiled-in
+/// [`PROTOCOL_FEE_RECIPIENTS`](crate::PROTOCOL_FEE_RECIPIENTS), which goes
+/// stale when the program admin replaces the list. See
+/// [`fee_recipients`](mod@crate::fee_recipients).
 pub fn pick_protocol_fee_recipient() -> Pubkey {
-    *PROTOCOL_FEE_RECIPIENTS
-        .choose(&mut rand::rng())
-        .expect("PROTOCOL_FEE_RECIPIENTS is non-empty")
+    fee_recipients::pick(FeeRecipients::protocol)
 }
 
-/// Pick a random reserved fee recipient from the GlobalConfig Mayhem list.
+/// Pick a random reserved fee recipient, the protocol fee recipient of a
+/// Mayhem-mode pool. Same source as [`pick_protocol_fee_recipient`], with
+/// [`RESERVED_FEE_RECIPIENTS`](crate::RESERVED_FEE_RECIPIENTS) as the fallback.
 pub fn pick_reserved_fee_recipient() -> Pubkey {
-    *RESERVED_FEE_RECIPIENTS
-        .choose(&mut rand::rng())
-        .expect("RESERVED_FEE_RECIPIENTS is non-empty")
+    fee_recipients::pick(FeeRecipients::reserved)
 }
 
 /// Pick the protocol fee recipient accepted by the pool's mode.
 pub fn pick_protocol_fee_recipient_for_pool(is_mayhem_mode: bool) -> Pubkey {
-    if is_mayhem_mode {
-        pick_reserved_fee_recipient()
-    } else {
-        pick_protocol_fee_recipient()
-    }
+    fee_recipients::pick(|lists| lists.for_pool(is_mayhem_mode))
 }
 
-/// Pick a random `buyback_fee_recipient` from the GlobalConfig list. Required
-/// as a remaining account on every Buy and Sell.
+/// Pick a random `buyback_fee_recipient`. Required as a remaining account on
+/// every Buy and Sell. Same source as [`pick_protocol_fee_recipient`], with
+/// [`BUYBACK_FEE_RECIPIENTS`](crate::BUYBACK_FEE_RECIPIENTS) as the fallback.
 pub fn pick_buyback_fee_recipient() -> Pubkey {
-    *BUYBACK_FEE_RECIPIENTS
-        .choose(&mut rand::rng())
-        .expect("BUYBACK_FEE_RECIPIENTS is non-empty")
+    fee_recipients::pick(FeeRecipients::buyback)
 }
 
 #[cfg(test)]

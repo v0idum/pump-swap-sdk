@@ -1,5 +1,73 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Every buy and sell on a pool outside Mayhem mode failed with
+  `Custom(6013)`, `InvalidProtocolFeeRecipient`.** Between 2026-11-24 and
+  2026-11-26 the pump-amm admin replaced all eight
+  `GlobalConfig.protocol_fee_recipients`. The SDK picked the recipient from a
+  list compiled into the crate, so every swap it built named a key the program
+  no longer accepts.
+
+  Swaps now draw their fee recipients from lists read from `GlobalConfig`.
+  `PumpSwapClient::refresh_fee_recipients` reads the account and installs its
+  protocol, reserved (Mayhem) and buyback lists for the whole process. Every
+  builder uses them: `build_buy_ixs`, `build_buy_exact_quote_in_ixs`,
+  `build_sell_ixs`, `build_token_buy_ixs`, `build_token_sell_ixs` and the free
+  `make_buy_instruction`, `make_buy_exact_quote_in_instruction` and
+  `make_sell_instruction`.
+
+  Call it at startup, again every few minutes, and at once after a swap fails
+  with `Custom(6013)` or, for a replaced buyback recipient, `Custom(6053)`,
+  `BuybackFeeRecipientNotAuthorized`. `buy`, `sell`, `buy_exact_quote_in`,
+  `simulate_buy`, `simulate_sell` and `simulate_buy_exact_quote_in` call it
+  themselves when no lists are installed or the installed ones are older than
+  `FEE_RECIPIENTS_MAX_AGE` (10 minutes). That is one more `getAccountInfo` at
+  most every 10 minutes. If it fails, they log a warning and build from the
+  lists already in use.
+
+  Verified on mainnet by simulation: a buy naming a replaced recipient fails
+  with `Custom(6013)`, and the same buy succeeds after a refresh.
+
+- `PROTOCOL_FEE_RECIPIENTS` holds the eight keys on mainnet at slot 474750410
+  (2026-11-28). A caller that upgrades and changes nothing builds valid swaps
+  again, until the next replacement.
+
+### Added
+
+- `PumpSwapClient::refresh_fee_recipients`.
+- `fee_recipients` module, re-exported at the crate root:
+  - `FeeRecipients`, the three lists. `FeeRecipients::from_global_config`
+    builds it from a decoded `GlobalConfig`, `FeeRecipients::new` from keys,
+    and `FeeRecipients::compiled_in` from the constants. Both checked
+    constructors drop all-zero keys and refuse a list with no key left.
+  - `update_fee_recipients(&GlobalConfig)` installs a decoded account's lists
+    without an RPC call, for callers that subscribe to the account. A list the
+    account leaves without a usable key keeps its current value.
+  - `set_fee_recipients`, `fee_recipients`, `fee_recipients_age`,
+    `clear_fee_recipients` and `FEE_RECIPIENTS_MAX_AGE`.
+- `tests/fee_recipients.rs`, and a second `GlobalConfig` fixture.
+  `global_config.bin` is now the account at slot 474750410, and
+  `global_config_2026-09-19.bin` keeps the one from before the replacement.
+
+### Changed
+
+- `PROTOCOL_FEE_RECIPIENTS`, `RESERVED_FEE_RECIPIENTS` and
+  `BUYBACK_FEE_RECIPIENTS` are a fallback, used only until lists are installed.
+  They go stale whenever the admin changes `GlobalConfig`. The reserved and
+  buyback lists have not changed on chain.
+- `pick_protocol_fee_recipient`, `pick_reserved_fee_recipient`,
+  `pick_protocol_fee_recipient_for_pool` and `pick_buyback_fee_recipient` draw
+  from the installed lists. Signatures are unchanged.
+- The installed lists are process-wide, because the free instruction builders
+  take no client. One process builds swaps for one cluster's `GlobalConfig`.
+- The `simulate_buy`, `batch_buy`, `verify_layout` and `sim_trade_flow`
+  examples load the lists before building.
+
+Nothing in the public API was removed or changed in signature.
+
 ## 0.8.0 - 2026-11-02
 
 ### Fixed

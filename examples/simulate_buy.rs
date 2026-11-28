@@ -44,6 +44,13 @@ async fn main() -> Result<()> {
     let client = PumpSwapClient::new(Arc::clone(&rpc));
     let payer = Keypair::from_base58_string(&keypair_b58);
 
+    // Swaps name fee recipients from pump-amm's GlobalConfig, which the
+    // program admin can replace. `simulate_buy` loads the live lists itself
+    // when they are missing or old; a bot that builds its own transactions
+    // calls this at startup and again every few minutes.
+    let changed = client.refresh_fee_recipients().await?;
+    println!("fee recipients loaded from GlobalConfig (differ from compiled-in: {changed})");
+
     client
         .simulate_buy(&pool_info, amount_lamports, &payer)
         .await?;

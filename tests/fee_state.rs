@@ -1,10 +1,14 @@
 //! Decoding tests for the live pump-amm `GlobalConfig` and pump fee program
 //! `FeeConfig` accounts.
 //!
-//! The offline tests run against byte-for-byte fixtures captured from mainnet
-//! at slot 448452407 (2026-09-19), so CI never depends on RPC availability.
+//! The offline tests run against byte-for-byte fixtures captured from
+//! mainnet, so CI never depends on RPC availability: `FeeConfig` at slot
+//! 448452407 (2026-09-19) and `GlobalConfig` at slot 474750410 (2026-11-28),
+//! after the admin replaced its protocol fee recipients.
 //! The `#[ignore]`d tests re-run the same assertions against live chain state
-//! and act as a drift alarm for the hardcoded tables in `constants.rs`:
+//! and act as a drift alarm for the fallback tables in `constants.rs`. A
+//! failure there means the fallback is stale, not that swaps fail: swaps use
+//! the lists loaded from chain, which `tests/fee_recipients.rs` covers.
 //!
 //! ```text
 //! cargo test --test fee_state -- --ignored
