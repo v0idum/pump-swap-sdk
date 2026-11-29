@@ -35,6 +35,15 @@
   (2026-11-28). A caller that upgrades and changes nothing builds valid swaps
   again, until the next replacement.
 
+- **Twelve advisories cleared out of `Cargo.lock`.** All transitive, and no
+  manifest requirement changed:
+  `openssl` 0.10.72 -> 0.10.82 (RUSTSEC-2026-0463, -0473, -0474, -0475, -0476,
+  -0477, -0478, -0479), with `openssl-sys` 0.9.107 -> 0.9.118,
+  `quinn-proto` 0.11.18 -> 0.11.19 (RUSTSEC-2026-0523, -0524),
+  `quinn-udp` 0.5.11 -> 0.5.16 (RUSTSEC-2026-0538) and
+  `url` 2.5.8 -> 2.5.9 (RUSTSEC-2026-0592), with `form_urlencoded` 1.2.2 ->
+  1.2.3.
+
 ### Added
 
 - `PumpSwapClient::refresh_fee_recipients`.
